@@ -5421,6 +5421,8 @@ def hubmap_transfer(hubmap_id: str, dest_path: str, dest_collection: str | None)
     The files land in DEST_PATH/<HuBMAP ID>/, the directory to pass to
     'kintsugi hubmap stage'.
     """
+    import shlex
+
     from kintsugi.hubmap import (
         UFRC_COLLECTION_NAME,
         HubmapError,
@@ -5460,7 +5462,8 @@ def hubmap_transfer(hubmap_id: str, dest_path: str, dest_collection: str | None)
         ("Follow it with the task ID it prints", "globus task show <task_id>"),
         (
             "When it has succeeded, stage it into a project",
-            f"kintsugi hubmap stage {dataset_dir} <project> --hubmap-id {source.hubmap_id}",
+            f"kintsugi hubmap stage {shlex.quote(dataset_dir)} <project> "
+            f"--hubmap-id {source.hubmap_id}",
         ),
     ]
     click.echo("# If 'globus' is not found on HiPerGator: module load globus")

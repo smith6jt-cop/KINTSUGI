@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import urllib.parse
 import urllib.request
@@ -247,9 +248,17 @@ def transfer_command(
     dest = dest_path.rstrip("/")
     if subdir:
         dest = f"{dest}/{source.hubmap_id}"
-    return (
-        f"globus transfer {source.endpoint_uuid}:{source.path} {dest_collection}:{dest}/ "
-        f"--recursive --label {source.hubmap_id}"
+    # Shell-quoted, so a destination with spaces stays one argument when copied.
+    return shlex.join(
+        [
+            "globus",
+            "transfer",
+            f"{source.endpoint_uuid}:{source.path}",
+            f"{dest_collection}:{dest}/",
+            "--recursive",
+            "--label",
+            source.hubmap_id,
+        ]
     )
 
 

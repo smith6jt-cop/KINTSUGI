@@ -345,7 +345,7 @@ def test_cli_transfer_prints_globus_commands(monkeypatch):
     out = result.output
     assert "globus login --no-local-server" in out
     assert 'globus endpoint search "UFRC HiPerGator"' in out
-    assert f"src-uuid:/{UUID}/ <UFRC_HiPerGator_ID>:/blue/g/u/hubmap/{HBM}/" in out
+    assert f"src-uuid:/{UUID}/ '<UFRC_HiPerGator_ID>:/blue/g/u/hubmap/{HBM}/'" in out
     assert f"kintsugi hubmap stage /blue/g/u/hubmap/{HBM} <project>" in out
 
     result = CliRunner().invoke(
@@ -353,3 +353,24 @@ def test_cli_transfer_prints_globus_commands(monkeypatch):
     )
     assert "globus endpoint search" not in result.output
     assert f"dst-uuid:/blue/x/{HBM}/" in result.output
+
+
+def test_printed_commands_survive_paths_with_spaces(monkeypatch):
+    import shlex
+
+    from click.testing import CliRunner
+
+    import kintsugi.hubmap as hm
+    from kintsugi.cli import main
+
+    source = hm.GlobusSource(HBM, "src-uuid", "/" + UUID)
+    cmd = hm.transfer_command(source, "dst-uuid", "/blue/g/u/my data")
+    assert shlex.split(cmd)[3] == f"dst-uuid:/blue/g/u/my data/{HBM}/"
+
+    monkeypatch.setattr(
+        hm, "fetch_dataset", lambda hid, fetch=None: DatasetInfo.from_entity(ENTITY)
+    )
+    monkeypatch.setattr(hm, "globus_source", lambda hid, fetch=None: source)
+    out = CliRunner().invoke(main, ["hubmap", "transfer", HBM, "/blue/g/u/my data"]).output
+    stage = next(line for line in out.splitlines() if line.startswith("kintsugi hubmap stage"))
+    assert shlex.split(stage)[3] == f"/blue/g/u/my data/{HBM}"
