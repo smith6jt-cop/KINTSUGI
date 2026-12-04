@@ -90,28 +90,63 @@ KINTSUGI itself is cited as Smith et al., *STAR Protocols* 6, 103976 (2025),
 Raw HuBMAP files are distributed over Globus, not plain HTTPS. Work in your
 group's `/blue` directory. `/home` is too small for this data.
 
+HiPerGator's storage is reached through UF Research Computing's managed Globus
+collection, **UFRC HiPerGator**
+([UF RC docs](https://docs.rc.ufl.edu/data_transfer/globus/)). The HuBMAP
+command-line tool `hubmap-clt` does not work there: its `login` needs a local
+web browser, and its `transfer` needs Globus Connect Personal on the machine it
+runs on. Use the `globus` CLI instead. `kintsugi hubmap transfer` looks up where
+HuBMAP's Globus endpoint keeps the dataset and prints the exact commands; it
+runs nothing itself.
+
 ```bash
 ssh <gatorlink>@hpg.rc.ufl.edu
-cd /blue/<group>/<gatorlink>
-mkdir -p hubmap && cd hubmap
+mkdir -p /blue/<group>/<gatorlink>/hubmap
 kintsugi hubmap info HBM283.GNGR.785
-kintsugi hubmap manifest HBM283.GNGR.785 -o HBM283.GNGR.785.manifest.txt
+kintsugi hubmap transfer HBM283.GNGR.785 /blue/<group>/<gatorlink>/hubmap
 ```
 
-Transfer the dataset with either option:
+The printed steps, for HBM283.GNGR.785:
 
-- **Globus web app (no extra software).** Open the dataset page
-  (`kintsugi hubmap info` prints the portal URL), choose the Globus download
-  link, and transfer the dataset folder to UF Research Computing's Globus
-  collection, at `/blue/<group>/<gatorlink>/hubmap/`.
-- **`hubmap-clt` (scripted).** This needs Globus Connect Personal running on
-  the destination; see the [HuBMAP CLT docs](https://docs.hubmapconsortium.org/clt/).
+1. Log in. If `globus` is not found, run `module load globus` first. The
+   command prints a URL: open it in your own browser, sign in with
+   University of Florida (GatorLink), and paste the code back into the shell.
 
-  ```bash
-  pip install hubmap-clt
-  hubmap-clt login
-  hubmap-clt transfer HBM283.GNGR.785.manifest.txt -d /blue/<group>/<gatorlink>/hubmap
-  ```
+   ```bash
+   globus login --no-local-server
+   ```
+
+2. Find the collection ID of "UFRC HiPerGator":
+
+   ```bash
+   globus endpoint search "UFRC HiPerGator"
+   ```
+
+3. Start the transfer, with that ID in place of `<UFRC_ID>`. If the command
+   answers with a `globus session consent ...` command, run that command and
+   repeat the transfer.
+
+   ```bash
+   globus transfer af603d86-eab9-4eec-bb1d-9d26556741bb:/0a22e0b91026c2164b238ff0e735077b/ \
+       <UFRC_ID>:/blue/<group>/<gatorlink>/hubmap/HBM283.GNGR.785/ \
+       --recursive --label HBM283.GNGR.785
+   ```
+
+4. Follow progress with the task ID it prints:
+
+   ```bash
+   globus task show <task_id>
+   ```
+
+The same transfer works in the [Globus web app](https://app.globus.org)
+without the CLI: endpoint `af603d86-eab9-4eec-bb1d-9d26556741bb`, path
+`/0a22e0b91026c2164b238ff0e735077b/` as the source, and "UFRC HiPerGator",
+path `/blue/<group>/<gatorlink>/hubmap/HBM283.GNGR.785/` as the destination.
+
+On a laptop with Globus Connect Personal running, `hubmap-clt` works as
+documented by HuBMAP
+([HuBMAP CLT docs](https://docs.hubmapconsortium.org/clt/)), with the manifest
+from `kintsugi hubmap manifest HBM283.GNGR.785 -o manifest.txt`.
 
 Record the transferred size with `du -sh` (Pending).
 

@@ -5337,8 +5337,7 @@ def hubmap():
 
     \b
     kintsugi hubmap info HBM283.GNGR.785
-    kintsugi hubmap manifest HBM283.GNGR.785 -o manifest.txt
-    hubmap-clt transfer manifest.txt -d downloads/        # Globus download
+    kintsugi hubmap transfer HBM283.GNGR.785 /blue/GROUP/USER/hubmap   # prints globus commands
     kintsugi init my_project --name HBM283_LN
     kintsugi hubmap stage downloads/HBM283.GNGR.785 my_project --hubmap-id HBM283.GNGR.785
 
@@ -5354,7 +5353,7 @@ def hubmap_info(hubmap_id: str, as_json: bool):
     import json as _json
     from dataclasses import asdict
 
-    from kintsugi.hubmap import HubmapError, fetch_dataset
+    from kintsugi.hubmap import HubmapError, fetch_dataset, globus_source
 
     try:
         info = fetch_dataset(hubmap_id)
@@ -5370,6 +5369,11 @@ def hubmap_info(hubmap_id: str, as_json: bool):
     console.print(f"  DOI:     {info.doi_url or '-'}")
     console.print(f"  Group:   {info.group_name}")
     console.print(f"  Portal:  {info.portal_url}")
+    try:
+        source = globus_source(info.hubmap_id)
+        console.print(f"  Globus source: {source.endpoint_uuid}:{source.path}")
+    except HubmapError:
+        pass
     for key, value in info.acquisition.items():
         console.print(f"  {key}: {value}")
 
@@ -5398,6 +5402,71 @@ def hubmap_manifest(hubmap_id: str, output: Path | None):
         return
     output.write_text(text)
     err_console.print(f"Wrote {output}. Download with: hubmap-clt transfer {output} -d <dir>")
+
+
+@hubmap.command("transfer")
+@click.argument("hubmap_id")
+@click.argument("dest_path")
+@click.option(
+    "--dest-collection",
+    default=None,
+    help="Globus collection ID of the destination (default: a placeholder for UF RC's "
+    "'UFRC HiPerGator' collection, found with 'globus endpoint search').",
+)
+def hubmap_transfer(hubmap_id: str, dest_path: str, dest_collection: str | None):
+    """Print the globus CLI commands that download a public dataset to DEST_PATH.
+
+    For machines without Globus Connect Personal, such as HiPerGator, where
+    'hubmap-clt transfer' cannot run. Nothing is executed: copy the commands.
+    The files land in DEST_PATH/<HuBMAP ID>/, the directory to pass to
+    'kintsugi hubmap stage'.
+    """
+    from kintsugi.hubmap import (
+        UFRC_COLLECTION_NAME,
+        HubmapError,
+        fetch_dataset,
+        globus_source,
+        transfer_command,
+    )
+
+    try:
+        fetch_dataset(hubmap_id)  # refuses unknown and non-public datasets
+        source = globus_source(hubmap_id)
+    except HubmapError as exc:
+        err_console.print(Text(str(exc), style="red"))
+        raise SystemExit(1) from None
+
+    collection = dest_collection or "<UFRC_HiPerGator_ID>"
+    dataset_dir = f"{dest_path.rstrip('/')}/{source.hubmap_id}"
+    steps = [
+        (
+            "Log in (prints a URL to open in your own browser; paste the code back)",
+            "globus login --no-local-server",
+        ),
+    ]
+    if dest_collection is None:
+        steps.append(
+            (
+                f"Find the ID of the '{UFRC_COLLECTION_NAME}' collection and use it below",
+                f'globus endpoint search "{UFRC_COLLECTION_NAME}"',
+            )
+        )
+    steps += [
+        (
+            "Start the transfer (if it prints a 'globus session consent' command, run that "
+            "and repeat)",
+            transfer_command(source, collection, dest_path),
+        ),
+        ("Follow it with the task ID it prints", "globus task show <task_id>"),
+        (
+            "When it has succeeded, stage it into a project",
+            f"kintsugi hubmap stage {dataset_dir} <project> --hubmap-id {source.hubmap_id}",
+        ),
+    ]
+    click.echo("# If 'globus' is not found on HiPerGator: module load globus")
+    for number, (text, command) in enumerate(steps, start=1):
+        click.echo(f"\n# {number}. {text}")
+        click.echo(command)
 
 
 @hubmap.command("stage")

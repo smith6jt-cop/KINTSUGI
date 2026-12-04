@@ -267,3 +267,89 @@ def test_stage_conflict_changes_nothing(tmp_path, project):
     assert not (raw / "cyc001").exists() and not (raw / "cyc001").is_symlink()
     assert not (raw / ".staged").exists()
     assert not (project / "meta" / "hubmap_provenance.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# Direct Globus transfer (HPC without Globus Connect Personal)
+# ---------------------------------------------------------------------------
+
+INGEST_REPLY = [
+    {
+        "entity_type": "Dataset",
+        "globus_endpoint_uuid": "af603d86-eab9-4eec-bb1d-9d26556741bb",
+        "hubmap_id": HBM,
+        "id": HBM,
+        "rel_path": "/" + UUID,
+        "uuid": UUID,
+    }
+]
+
+
+def _ingest_fetch(reply, seen=None):
+    def fetch(url, as_json=True, data=None):
+        if seen is not None:
+            seen.append((url, data))
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    return fetch
+
+
+def test_globus_source_uses_the_ingest_api():
+    from kintsugi.hubmap import INGEST_REL_PATH_API, globus_source
+
+    seen = []
+    source = globus_source(HBM.lower(), fetch=_ingest_fetch(INGEST_REPLY, seen))
+    assert seen == [(INGEST_REL_PATH_API, [HBM])]
+    assert source.endpoint_uuid == "af603d86-eab9-4eec-bb1d-9d26556741bb"
+    assert source.path == f"/{UUID}/"
+    assert source.hubmap_id == HBM
+
+
+def test_globus_source_errors():
+    from kintsugi.hubmap import globus_source
+
+    with pytest.raises(HubmapError, match="not found"):
+        globus_source(HBM, fetch=_ingest_fetch([{"id": HBM, "message": "not found"}]))
+    with pytest.raises(HubmapError, match="lookup of"):
+        globus_source(HBM, fetch=_ingest_fetch(OSError("offline")))
+
+
+def test_transfer_command():
+    from kintsugi.hubmap import GlobusSource, transfer_command
+
+    source = GlobusSource(HBM, "src-uuid", "/" + UUID)
+    cmd = transfer_command(source, "dst-uuid", "/blue/g/u/hubmap/")
+    assert cmd == (
+        f"globus transfer src-uuid:/{UUID}/ dst-uuid:/blue/g/u/hubmap/{HBM}/ "
+        f"--recursive --label {HBM}"
+    )
+    assert "dst-uuid:/x/ " in transfer_command(source, "dst-uuid", "/x", subdir=False)
+
+
+def test_cli_transfer_prints_globus_commands(monkeypatch):
+    from click.testing import CliRunner
+
+    import kintsugi.hubmap as hm
+    from kintsugi.cli import main
+
+    monkeypatch.setattr(
+        hm, "fetch_dataset", lambda hid, fetch=None: DatasetInfo.from_entity(ENTITY)
+    )
+    monkeypatch.setattr(
+        hm, "globus_source", lambda hid, fetch=None: hm.GlobusSource(HBM, "src-uuid", "/" + UUID)
+    )
+    result = CliRunner().invoke(main, ["hubmap", "transfer", HBM, "/blue/g/u/hubmap"])
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "globus login --no-local-server" in out
+    assert 'globus endpoint search "UFRC HiPerGator"' in out
+    assert f"src-uuid:/{UUID}/ <UFRC_HiPerGator_ID>:/blue/g/u/hubmap/{HBM}/" in out
+    assert f"kintsugi hubmap stage /blue/g/u/hubmap/{HBM} <project>" in out
+
+    result = CliRunner().invoke(
+        main, ["hubmap", "transfer", HBM, "/blue/x", "--dest-collection", "dst-uuid"]
+    )
+    assert "globus endpoint search" not in result.output
+    assert f"dst-uuid:/blue/x/{HBM}/" in result.output
