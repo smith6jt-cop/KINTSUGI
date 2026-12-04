@@ -100,10 +100,10 @@ HuBMAP's Globus endpoint keeps the dataset and prints the exact commands; it
 runs nothing itself.
 
 ```bash
-ssh <gatorlink>@hpg.rc.ufl.edu
-mkdir -p /blue/<group>/<gatorlink>/hubmap
+ssh smith6jt@hpg.rc.ufl.edu
+mkdir -p /blue/maigan/smith6jt/hubmap
 kintsugi hubmap info HBM283.GNGR.785
-kintsugi hubmap transfer HBM283.GNGR.785 /blue/<group>/<gatorlink>/hubmap
+kintsugi hubmap transfer HBM283.GNGR.785 /blue/maigan/smith6jt/hubmap
 ```
 
 The printed steps, for HBM283.GNGR.785:
@@ -128,7 +128,7 @@ The printed steps, for HBM283.GNGR.785:
 
    ```bash
    globus transfer af603d86-eab9-4eec-bb1d-9d26556741bb:/0a22e0b91026c2164b238ff0e735077b/ \
-       <UFRC_ID>:/blue/<group>/<gatorlink>/hubmap/HBM283.GNGR.785/ \
+       <UFRC_ID>:/blue/maigan/smith6jt/hubmap/HBM283.GNGR.785/ \
        --recursive --label HBM283.GNGR.785
    ```
 
@@ -141,7 +141,7 @@ The printed steps, for HBM283.GNGR.785:
 The same transfer works in the [Globus web app](https://app.globus.org)
 without the CLI: endpoint `af603d86-eab9-4eec-bb1d-9d26556741bb`, path
 `/0a22e0b91026c2164b238ff0e735077b/` as the source, and "UFRC HiPerGator",
-path `/blue/<group>/<gatorlink>/hubmap/HBM283.GNGR.785/` as the destination.
+path `/blue/maigan/smith6jt/hubmap/HBM283.GNGR.785/` as the destination.
 
 On a laptop with Globus Connect Personal running, `hubmap-clt` works as
 documented by HuBMAP
@@ -153,9 +153,9 @@ Record the transferred size with `du -sh` (Pending).
 ## 2. Create and stage the project
 
 ```bash
-kintsugi init /blue/<group>/<gatorlink>/KINTSUGI_Projects/HBM283_LN --name HBM283_LN --slurm
-kintsugi hubmap stage /blue/<group>/<gatorlink>/hubmap/HBM283.GNGR.785 \
-    /blue/<group>/<gatorlink>/KINTSUGI_Projects/HBM283_LN --hubmap-id HBM283.GNGR.785
+kintsugi init /blue/maigan/smith6jt/KINTSUGI_Projects/HBM283_LN --name HBM283_LN --slurm
+kintsugi hubmap stage /blue/maigan/smith6jt/hubmap/HBM283.GNGR.785 \
+    /blue/maigan/smith6jt/KINTSUGI_Projects/HBM283_LN --hubmap-id HBM283.GNGR.785
 ```
 
 `kintsugi hubmap stage` does the following:
@@ -172,7 +172,7 @@ kintsugi hubmap stage /blue/<group>/<gatorlink>/hubmap/HBM283.GNGR.785 \
 Check the staged metadata before processing:
 
 ```bash
-cd /blue/<group>/<gatorlink>/KINTSUGI_Projects/HBM283_LN
+cd /blue/maigan/smith6jt/KINTSUGI_Projects/HBM283_LN
 cat meta/experiment.json meta/CHANNELNAMES.txt
 kintsugi workflow config .        # writes workflow/config.yaml from meta/experiment.json
 kintsugi workflow check .         # SLURM accounts and GPU availability
@@ -261,7 +261,7 @@ rsync -av --progress \
     --include='data/' --include='data/processed/' \
     --include='data/processed/registered/***' --include='data/processed/signal_isolated/***' \
     --exclude='*' \
-    <gatorlink>@hpg.rc.ufl.edu:/blue/<group>/<gatorlink>/KINTSUGI_Projects/HBM283_LN/ \
+    smith6jt@hpg.rc.ufl.edu:/blue/maigan/smith6jt/KINTSUGI_Projects/HBM283_LN/ \
     /srv/kintsugi/HBM283_LN/
 sudo chown -R 1000:1000 /srv/kintsugi/HBM283_LN    # the container's user
 ```
