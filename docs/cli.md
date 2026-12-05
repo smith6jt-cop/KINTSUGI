@@ -428,16 +428,23 @@ kintsugi slurm cancel /path/to/project
 ## HuBMAP Commands
 
 Fetch and stage public [HuBMAP](https://portal.hubmapconsortium.org) CODEX datasets. The
-download itself goes over Globus with the HuBMAP transfer tool (`pip install hubmap-clt`).
-A worked example is [HuBMAP processing and remote MCP deployment](hubmap_deployment.md).
+download itself goes over Globus. A worked example is
+[HuBMAP processing and remote MCP deployment](hubmap_deployment.md).
 
 ```bash
-kintsugi hubmap info HBM283.GNGR.785                      # UUID, DOI, assay, access level
+kintsugi hubmap info HBM283.GNGR.785                      # UUID, DOI, access level, Globus source
+kintsugi hubmap transfer HBM283.GNGR.785 /blue/GROUP/USER/hubmap   # prints the globus CLI commands
 kintsugi hubmap manifest HBM283.GNGR.785 -o manifest.txt  # hubmap-clt manifest (public datasets only)
-hubmap-clt transfer manifest.txt -d downloads/            # Globus download (hubmap-clt login first)
 kintsugi init HBM283_LN --name HBM283_LN
-kintsugi hubmap stage downloads/HBM283.GNGR.785 HBM283_LN --hubmap-id HBM283.GNGR.785
+kintsugi hubmap stage /blue/GROUP/USER/hubmap/HBM283.GNGR.785 HBM283_LN --hubmap-id HBM283.GNGR.785
 ```
+
+`kintsugi hubmap transfer` is for machines without Globus Connect Personal, such as HiPerGator
+(collection "UFRC HiPerGator"): it looks up the dataset's Globus endpoint and directory and prints
+`globus login --no-local-server`, `globus endpoint search`, `globus transfer` and `globus task show`
+commands, running nothing itself; `--dest-collection ID` fills in the destination collection.
+`hubmap-clt` (with the `manifest` file) needs Globus Connect Personal and a local browser, so it
+suits a laptop rather than an HPC login node.
 
 `kintsugi hubmap stage` finds the cycle directories (`Cyc1_reg1/`, `cyc001_reg001_*/`, any
 Globus nesting), symlinks them as `data/raw/cyc###` (`--copy` copies), translates

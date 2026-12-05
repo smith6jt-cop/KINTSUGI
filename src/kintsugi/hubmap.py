@@ -1,12 +1,15 @@
 """Fetch and stage public HuBMAP CODEX datasets as KINTSUGI projects.
 
 HuBMAP (https://hubmapconsortium.org) publishes raw CODEX imaging openly; the
-files are served over Globus and downloaded with the HuBMAP command-line
-transfer tool (``pip install hubmap-clt``)::
+files are served over Globus. On an HPC system such as HiPerGator, which has a
+managed Globus collection but no Globus Connect Personal, use the ``globus`` CLI
+with the commands :func:`globus_source` / :func:`transfer_command` produce
+(``kintsugi hubmap transfer`` prints them)::
 
-    kintsugi hubmap manifest HBM283.GNGR.785 -o manifest.txt   # this module
-    hubmap-clt login
-    hubmap-clt transfer manifest.txt -d /path/to/downloads    # Globus transfer
+    kintsugi hubmap transfer HBM283.GNGR.785 /path/to/downloads   # prints globus commands
+    globus login --no-local-server
+    globus transfer <hubmap-endpoint>:<dataset-dir>/ <collection>:/path/to/downloads/HBM283.GNGR.785/ \
+        --recursive
     kintsugi init /path/to/project --name HBM283_LN
     kintsugi hubmap stage /path/to/downloads/HBM283.GNGR.785 /path/to/project \\
         --hubmap-id HBM283.GNGR.785
@@ -21,6 +24,9 @@ translated by :meth:`kintsugi.project.ExperimentConfig.from_dict`) and
 ``meta/CHANNELNAMES.txt``, marks the raw data staged and records the provenance
 and citation HuBMAP's data-use policy asks for in ``meta/hubmap_provenance.json``.
 
+On a laptop with Globus Connect Personal, ``hubmap-clt`` works instead, with
+the manifest from :func:`manifest_text` (``kintsugi hubmap manifest``).
+
 Only the standard library is used for HTTP; the HuBMAP APIs used here are
 public and need no token for published, public datasets.
 """
@@ -30,6 +36,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import urllib.parse
 import urllib.request
@@ -40,6 +47,9 @@ from pathlib import Path
 from typing import Any
 
 ENTITY_API = "https://entity.api.hubmapconsortium.org/entities/"
+INGEST_REL_PATH_API = "https://ingest.api.hubmapconsortium.org/entities/file-system-rel-path"
+#: UF Research Computing's managed Globus collection for HiPerGator storage.
+UFRC_COLLECTION_NAME = "UFRC HiPerGator"
 SEARCH_API = "https://search.api.hubmapconsortium.org/v3/param-search/datasets"
 PORTAL_URL = "https://portal.hubmapconsortium.org/browse/dataset/"
 
@@ -76,8 +86,13 @@ class HubmapError(RuntimeError):
 # ---------------------------------------------------------------------------
 
 
-def _fetch(url: str, *, as_json: bool = True, timeout: float = 60.0) -> Any:
-    request = urllib.request.Request(url, headers={"User-Agent": "kintsugi-hubmap"})
+def _fetch(url: str, *, as_json: bool = True, timeout: float = 60.0, data: Any = None) -> Any:
+    headers = {"User-Agent": "kintsugi-hubmap"}
+    body_bytes = None
+    if data is not None:
+        body_bytes = json.dumps(data).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(url, data=body_bytes, headers=headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (fixed https hosts)
         body = response.read().decode("utf-8")
     return json.loads(body) if as_json else body
@@ -175,6 +190,76 @@ def manifest_text(hubmap_id: str, fetch: Fetcher | None = None) -> str:
     if not text.startswith(hubmap_id):
         text = f"{hubmap_id} /"
     return text + "\n"
+
+
+@dataclass(frozen=True)
+class GlobusSource:
+    """Where HuBMAP's Globus endpoint serves a dataset's files."""
+
+    hubmap_id: str
+    endpoint_uuid: str
+    rel_path: str
+
+    @property
+    def path(self) -> str:
+        """The dataset directory on the source endpoint, with a trailing slash."""
+        return "/" + self.rel_path.strip("/") + "/"
+
+
+def globus_source(hubmap_id: str, fetch: Fetcher | None = None) -> GlobusSource:
+    """Look up the Globus endpoint and directory that hold a dataset's files.
+
+    Uses the same ingest-API call as ``hubmap-clt transfer``, so the download can
+    be started with the plain ``globus`` CLI on systems without Globus Connect
+    Personal (such as HiPerGator, which uses the managed "UFRC HiPerGator"
+    collection).
+    """
+    hubmap_id = validate_hubmap_id(hubmap_id)
+    fetch = fetch or _fetch
+    try:
+        reply = fetch(INGEST_REL_PATH_API, data=[hubmap_id])
+    except OSError as exc:
+        raise HubmapError(f"HuBMAP ingest API lookup of {hubmap_id} failed: {exc}") from exc
+    entries = reply if isinstance(reply, list) else []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("globus_endpoint_uuid") and entry.get("rel_path"):
+            return GlobusSource(
+                hubmap_id=entry.get("hubmap_id") or hubmap_id,
+                endpoint_uuid=str(entry["globus_endpoint_uuid"]),
+                rel_path=str(entry["rel_path"]),
+            )
+    detail = "; ".join(str(e.get("message")) for e in entries if isinstance(e, dict))
+    raise HubmapError(
+        f"HuBMAP ingest API returned no Globus location for {hubmap_id}"
+        + (f": {detail}" if detail else "")
+    )
+
+
+def transfer_command(
+    source: GlobusSource, dest_collection: str, dest_path: str, *, subdir: bool = True
+) -> str:
+    """The ``globus transfer`` command that copies the whole dataset to ``dest_path``.
+
+    With ``subdir`` the files land in ``dest_path/<HuBMAP ID>/``, which is the
+    directory to pass to ``kintsugi hubmap stage``.
+    """
+    dest = dest_path.rstrip("/")
+    if subdir:
+        dest = f"{dest}/{source.hubmap_id}"
+    # Shell-quoted, so a destination with spaces stays one argument when copied.
+    return shlex.join(
+        [
+            "globus",
+            "transfer",
+            f"{source.endpoint_uuid}:{source.path}",
+            f"{dest_collection}:{dest}/",
+            "--recursive",
+            "--label",
+            source.hubmap_id,
+        ]
+    )
 
 
 # ---------------------------------------------------------------------------
